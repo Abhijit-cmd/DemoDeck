@@ -1,16 +1,17 @@
-# DockBuddy
+# DemoDeck
 
-**Turn any old Android phone or tablet into a Stream Deck for your Windows PC.**
+**An Android control dashboard for your Windows PC.**
 
-DockBuddy is a grid of big, colorful buttons that launch apps, run commands and scripts, press hotkeys, control media and volume, and show live PC stats. A small companion app on the PC does the work. It runs on Android 4.0 and newer, so that phone in your drawer finally has a job.
+DemoDeck turns your phone into a Windows control deck for app launches, macros, media, and live PC stats. The Coding page gives you VS Code, Discord, and everyday editor shortcuts. The Album layout follows the colors of the current album cover, and its cat can dance or roam with music, or stay in its dock. The app supports Android 4.0 and newer.
 
-![The main deck](docs/images/deck.png)
+![DemoDeck’s Album layout with the Coding page, live media controls, PC stats, and the deck cat](docs/images/demodeck.png)
 
 ## Highlights
 
 - **Buttons for everything:** open programs, files, folders and URLs; run commands and scripts (`.ps1`, `.bat`, `.cmd`, `.py`); send hotkeys and media keys; lock, sleep, restart or shut down the PC.
 - **Macros and toggles:** one tap runs several actions in a row, with waits in between. A toggle switches between two actions and two looks, for example *Record* and *Stop*.
-- **Widgets:** a volume fader, mute, microphone mute, a per-app **audio mixer**, media controls, a system monitor (CPU, GPU, RAM, VRAM, disk, network), a clock, and a friendly mascot. Every widget can be moved, resized, recolored or hidden, separately on each page.
+- **Widgets:** a volume fader, mute, microphone mute, a per-app **audio mixer**, Now Playing, a system monitor (CPU, GPU, RAM, VRAM, disk, network), a clock, and a pet cat. Every widget can be moved, resized, recolored or hidden, separately on each page.
+- **Album dashboard:** view cover art, seek through playback, and watch the cat dance to beats detected from your PC audio. Tap the cat for care actions.
 - **Pages that follow you:** tie a page to a program and the phone switches to it when that program comes to the front, for example a game, OBS or Photoshop.
 - **Popcorn mode:** a Netflix-style remote for whatever video is playing. It is offered automatically when a video goes fullscreen.
 - **Designed on the PC:** lay out the deck in a drag-and-drop editor on the PC. The phone picks up changes within two seconds.
@@ -39,23 +40,23 @@ You need a Windows 10 or 11 PC and an Android 4.0+ phone or tablet, both on the 
    netsh advfirewall firewall add rule name="DockBuddy" dir=in action=allow protocol=TCP localport=8765
    netsh advfirewall firewall add rule name="DockBuddy discovery" dir=in action=allow protocol=UDP localport=8766
    ```
-4. Optional: tick **Start with Windows**. Closing or minimizing the window sends DockBuddy to the system tray, where it keeps running.
+4. Tick **Start with Windows** if you want DemoDeck to launch automatically. Closing or minimizing the window sends the server to the system tray.
 
 ### 2. On the phone/tablet
 
 1. Install `DockBuddy.apk` from the Releases page. You'll need to allow installing apps from unknown sources.
-2. Open DockBuddy. It searches the network for the PC. Tap the PC, enter the token, and connect.
+2. Open DemoDeck. It searches the network for the PC. Tap the PC, enter the token, and connect.
 
-That's it. The default deck has a Main page and a System page to start from.
+The default deck includes Coding, Main, and System pages.
 
 ## Editing the deck
 
-Everything is edited on the PC: open the DockBuddy window and click **Edit layout…**. The phone never edits the layout, so all your phones and tablets show the same deck.
+Open DemoDeck Server on the PC and click **Edit layout…**. All phones and tablets paired to that PC share the layout.
 
 - **Buttons:** click a free cell to add a button, click a button to edit it, and drag a button to move it. Drop it on another button to swap them.
 - **Widgets:** drag a widget to move it, click it to change its size, color and options, or remove it. Click a free cell to bring back a removed widget.
 - **Pages:** add, rename and delete pages. To show a page automatically, pick a program under *Show this page automatically when this app is in front*. The list includes everything installed on the PC.
-- **Share:** **Export…** saves the current page to a file. **Import…** adds a page from a file. Before importing, DockBuddy lists what the page's buttons can do, for example run commands or open programs.
+- **Share:** **Export…** saves the current page to a file. **Import…** adds a page from a file. DemoDeck lists the page's available actions before importing it.
 
 ### Button actions
 
@@ -79,12 +80,12 @@ Any button can be made a **toggle** by giving it a second state.
 | Volume slider | PC master volume; becomes horizontal when wider than tall |
 | Mute / Microphone mute | toggles speakers or mic; turns red while muted |
 | Audio mixer | one fader per program playing audio; tap a fader to mute it |
-| Media controls | previous / play-pause / next in one tile |
+| Now Playing | shows the Windows track, artist, artwork, and progress when available. Tap the track to open the player. You can also open it from the phone menu. |
 | System monitor | CPU, GPU, RAM, VRAM, disk, network, GPU temperature; shows more rows when taller; tap it for the full-screen monitor |
 | Clock | time and date, 12/24 h, optional seconds |
 | Profile | shows the current page; tap to switch to the next page |
 | Settings | the app menu: Popcorn mode, PC monitor, Wake PC, Check for update, Change PC |
-| Mascot | a little face whose eyes follow your finger and who cheers when a button works |
+| Pet | Tap the cat or open **Menu → My pet** for care actions. The cat reacts on the deck after the panel closes. Touch and hold the roaming cat for a quick pet. Under **Menu → Pet movement**, choose dancing, roaming with music, or resting in the dock. The Windows server detects beats from local playback and sends timing so the dance follows the music. The cat settles when playback pauses. |
 
 Want your own? A widget is one class on the phone plus one line on the PC. See [docs/WIDGETS.md](docs/WIDGETS.md).
 
@@ -98,7 +99,7 @@ Want your own? A widget is one class on the phone plus one line on the PC. See [
 
 ## Security
 
-DockBuddy runs commands on your PC for anyone who has the pairing token. Traffic uses **plain HTTP** on your local network.
+DemoDeck runs commands on your PC for anyone who has the pairing token. Traffic uses **plain HTTP** on your local network.
 
 - Only use it on networks you trust, and keep the token private. Delete `config.json` next to the exe to create a new token.
 - Never forward its ports to the internet.
@@ -130,3 +131,11 @@ docs/WIDGETS.md   how to write a custom widget
 ```
 
 Settings live next to the exe: `config.json` holds the name, port and token, `deck.json` holds the page order, `pages/*.json` holds one file per page, and `icons/` holds custom button images.
+
+## Credits
+
+DemoDeck is maintained by Abhijit-cmd and builds on ArcaTechLab’s DockBuddy. [Original DockBuddy project](https://github.com/ArcaTechLab/DockBuddy)
+
+- The roaming cat adapts AsleepX’s Homepage Cat rig under the MIT License. [Roaming cat notice](android/app/src/main/assets/roaming-cat/NOTICE.txt)
+- The docked pet uses artwork from LuizMelo’s Pet Cats Pack under CC0. [Pet artwork notice](android/app/src/main/assets/pet/LICENSE.txt)
+- The Android dashboard uses Space Grotesk under the SIL Open Font License. [Font license](android/app/src/main/assets/type/OFL.txt)

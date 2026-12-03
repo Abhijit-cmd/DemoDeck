@@ -5,9 +5,11 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,10 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Landscape deck made only of cubes on a 7x4 grid. The PC decides where the buttons and the
- * built-in widgets (volume fader, mute, stats, page switch, mascot, menu) sit.
- */
+/** Shows the paired PC's pages in the album layout or in the configurable 7×4 grid. */
 public class DeckActivity extends Activity implements DeckHost {
     private static final int POLL_MS = 2000;
 
@@ -40,13 +39,20 @@ public class DeckActivity extends Activity implements DeckHost {
     private final Map<String, Boolean> toggles = new HashMap<String, Boolean>(); // toggle buttons showing their second state
     private String togglesJson = "";
     private boolean polling;
+    private boolean mediaPlaying;
+    private BeatPoller beatPoller;
     private String foregroundApp = "";
 
     private LinearLayout root;
+    private LinearLayout chassis;
+    private NeonDashboard neonDashboard;
+    private TextView connectionStatus;
+    private int frameInset, headerHeight;
     private FrameLayout screen;
     private DeckBoard board;
     private TextView message;
     private LinearLayout offlineView;   // shown instead of the deck while the PC can't be reached
+    private LinearLayout offlineControls;
     private ButtonView wakeTile;
     private TextView offlineText;
     private boolean offline, wakeSent;
@@ -71,9 +77,22 @@ public class DeckActivity extends Activity implements DeckHost {
                 });
             }
         };
-        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(0xFF000000);
+        root.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF282235, 0xFF131217, 0xFF16131E}));
+
+        frameInset = Ui.dp(this, 8);
+        headerHeight = Ui.dp(this, 32);
+        chassis = new LinearLayout(this);
+        chassis.setOrientation(LinearLayout.VERTICAL);
+        chassis.setPadding(frameInset, frameInset, frameInset, frameInset);
+        GradientDrawable frame = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF232029, 0xFF15141B});
+        frame.setCornerRadius(Ui.dp(this, 19));
+        frame.setStroke(Ui.dp(this, 1), 0xFF45404F);
+        chassis.setBackgroundDrawable(frame);
+        chassis.addView(buildHeader(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight));
 
         widgetViews = WidgetRegistry.createAll(this);
 
@@ -102,9 +121,71 @@ public class DeckActivity extends Activity implements DeckHost {
         buildOfflineView();
         screen.addView(offlineView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        root.addView(screen);
+        chassis.addView(screen);
+        root.addView(chassis);
+        neonDashboard = new NeonDashboard(this, mediaWidget().neonView(), this::run,
+                this::choosePage, this::mainMenu, () -> openActivity(MonitorActivity.class), this::wakeFromOffline);
+        beatPoller = new BeatPoller(api, neonDashboard::setBeatTiming);
+        MascotWidget mascot = petWidget();
+        neonDashboard.setPetActions(mascot::showPet, mascot::quickPet);
+        mascot.setRoamingReaction(neonDashboard::reactToPet);
+        mediaWidget().setArtworkListener(neonDashboard::setCover);
+        root.addView(neonDashboard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyButtonAppearance();
+        applyLayoutStyle();
         setContentView(root);
         loadDeck();
+    }
+
+    private LinearLayout buildHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+
+        TextView brand = Ui.text(this, getString(R.string.app_name), 16);
+        brand.setTextColor(Tile.TEXT);
+        brand.setTypeface(Tile.font(this));
+        header.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        connectionStatus = Ui.text(this, "Connecting…", 12);
+        connectionStatus.setTextColor(Tile.MUTED);
+        connectionStatus.setTypeface(Tile.font(this));
+        connectionStatus.setSingleLine(true);
+        connectionStatus.setEllipsize(TextUtils.TruncateAt.END);
+        connectionStatus.setMaxWidth(Ui.dp(this, 200));
+        connectionStatus.setCompoundDrawablePadding(Ui.dp(this, 7));
+        header.addView(connectionStatus, Ui.wrap());
+        showConnectionStatus();
+        return header;
+    }
+
+    private void showConnectionStatus() {
+        Prefs.Pc pc = prefs.current();
+        String name = pc == null ? "PC" : pc.label();
+        boolean online = !offline && deck != null;
+        connectionStatus.setText(offline ? name + " offline" : online ? name : "Connecting…");
+        connectionStatus.setContentDescription(online ? "Connected to " + name : connectionStatus.getText());
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(online ? Tile.ACCENT : 0xFF736D83);
+        int size = Ui.dp(this, 7);
+        dot.setBounds(0, 0, size, size);
+        connectionStatus.setCompoundDrawables(dot, null, null, null);
+        if (neonDashboard != null) neonDashboard.setConnection(name, online, offline);
+    }
+
+    private MediaWidget mediaWidget() { return (MediaWidget) widgetViews.get("media"); }
+
+    private MascotWidget petWidget() { return (MascotWidget) widgetViews.get("mascot"); }
+
+    private void applyLayoutStyle() {
+        boolean neon = prefs.neonLayout();
+        chassis.setVisibility(neon ? View.GONE : View.VISIBLE);
+        neonDashboard.setVisibility(neon ? View.VISIBLE : View.GONE);
+        mediaWidget().setNeonVisible(neon);
+        neonDashboard.setDeckActive(neon && polling);
+        showConnectionStatus();
+        refresh();
     }
 
     static Deck.Button tile(String label, String icon, int color) {
@@ -118,7 +199,11 @@ public class DeckActivity extends Activity implements DeckHost {
     /** Sizes every cube so the 7x4 screen fills the display, then puts the widgets in their cells. */
     private void layoutTiles(int w, int h) {
         rows = DeckBoard.ROWS;
-        cube = Math.min(h / rows, w / DeckBoard.COLS);
+        int clearance = Ui.dp(this, 8);
+        cube = Math.max(1, Math.min((h - headerHeight - 2 * frameInset - clearance) / rows,
+                (w - 2 * frameInset - clearance) / DeckBoard.COLS));
+        chassis.setLayoutParams(new LinearLayout.LayoutParams(DeckBoard.COLS * cube + 2 * frameInset,
+                rows * cube + headerHeight + 2 * frameInset));
         screen.setLayoutParams(new LinearLayout.LayoutParams(DeckBoard.COLS * cube, rows * cube));
         wakeTile.setLayoutParams(new LinearLayout.LayoutParams(cube, cube));
         board.setCube(cube);
@@ -126,16 +211,12 @@ public class DeckActivity extends Activity implements DeckHost {
         bindBoard();
     }
 
-    /** The current page's widgets: each page can show them or not and place them differently. */
-    /**
-     * What the screen shows while the PC can't be reached: a black screen with one Wake PC tile (the same style as
-     * the widgets) in the middle and "PC is offline" under it.
-     */
+    /** Offers Wake-on-LAN and keeps the pet available when the PC goes offline. */
     private void buildOfflineView() {
         offlineView = new LinearLayout(this);
         offlineView.setOrientation(LinearLayout.VERTICAL);
         offlineView.setGravity(Gravity.CENTER);
-        offlineView.setBackgroundColor(0xFF000000);
+        offlineView.setBackgroundColor(0xFF18161E);
         offlineView.setClickable(true); // swallow touches so nothing underneath can be pressed
         offlineView.setVisibility(View.GONE);
 
@@ -144,10 +225,13 @@ public class DeckActivity extends Activity implements DeckHost {
         wakeTile.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { wakeFromOffline(); }
         });
-        offlineView.addView(wakeTile, new LinearLayout.LayoutParams(0, 0));
+        offlineControls = new LinearLayout(this);
+        offlineControls.setGravity(Gravity.CENTER);
+        offlineControls.addView(wakeTile, new LinearLayout.LayoutParams(0, 0));
+        offlineView.addView(offlineControls, Ui.wrap());
 
         offlineText = new TextView(this);
-        offlineText.setTextColor(0xFF90A4AE);
+        offlineText.setTextColor(Tile.MUTED);
         offlineText.setTextSize(15);
         offlineText.setGravity(Gravity.CENTER);
         offlineText.setPadding(0, 8, 0, 0);
@@ -155,7 +239,7 @@ public class DeckActivity extends Activity implements DeckHost {
 
         TextView change = new TextView(this);
         change.setText("Change PC");
-        change.setTextColor(0xFF607D8B);
+        change.setTextColor(Tile.ACCENT);
         change.setTextSize(13);
         change.setPadding(24, 24, 24, 24);
         change.setOnClickListener(new View.OnClickListener() {
@@ -167,6 +251,7 @@ public class DeckActivity extends Activity implements DeckHost {
 
     private void showOfflineText() {
         offlineText.setText(wakeSent ? "PC is offline\nWake signal sent, waiting for it to start…" : "PC is offline");
+        if (neonDashboard != null) neonDashboard.showOffline(offline, wakeSent);
     }
 
     private void setOffline(boolean value) {
@@ -174,7 +259,13 @@ public class DeckActivity extends Activity implements DeckHost {
         offline = value;
         if (!value) { wakeSent = false; showOfflineText(); }
         offlineView.setVisibility(value ? View.VISIBLE : View.GONE);
-        if (value) message.setVisibility(View.GONE);
+        neonDashboard.showOffline(value, wakeSent);
+        if (value) {
+            message.setVisibility(View.GONE);
+            showMedia(null);
+        }
+        showConnectionStatus();
+        applyWidgets();
     }
 
     private void wakeFromOffline() {
@@ -203,7 +294,27 @@ public class DeckActivity extends Activity implements DeckHost {
 
     /** Places each widget on its rectangle of cells (or hides it) and tells it about its config. */
     private void applyWidgets() {
+        updateBeatPolling();
+        MascotWidget mascot = petWidget();
+        View pet = mascot.view();
+        if (prefs.neonLayout()) {
+            for (DeckWidget widget : widgetViews.values()) {
+                if (widget != mascot) widget.view().setVisibility(View.GONE);
+            }
+            mascot.setScenic(true);
+            Prefs.PetMovement movement = prefs.petMovement();
+            if (movement != Prefs.PetMovement.DOCK) pet.setVisibility(View.GONE);
+            else neonDashboard.setPet(pet);
+            neonDashboard.setPetMovement(movement);
+            notifyPage();
+            return;
+        }
         if (cube <= 0) return;
+        mascot.setScenic(false);
+        if (pet.getParent() != screen) {
+            if (pet.getParent() instanceof ViewGroup) ((ViewGroup) pet.getParent()).removeView(pet);
+            screen.addView(pet, screen.indexOfChild(offlineView), new FrameLayout.LayoutParams(0, 0));
+        }
         for (DeckWidget w : widgetViews.values()) w.view().setVisibility(View.GONE); // kinds the PC doesn't list stay hidden
         for (Deck.Widget d : widgets()) {
             DeckWidget w = widgetViews.get(d.kind);
@@ -215,6 +326,11 @@ public class DeckActivity extends Activity implements DeckHost {
             lp.topMargin = d.row * cube;
             v.setLayoutParams(lp);
             w.onConfigChanged(d, cube);
+        }
+        if (offline) {
+            pet.setVisibility(View.VISIBLE);
+            screen.removeView(pet);
+            offlineControls.addView(pet, new LinearLayout.LayoutParams(cube, cube));
         }
         notifyPage();
     }
@@ -232,6 +348,7 @@ public class DeckActivity extends Activity implements DeckHost {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
+        if (widgetViews != null) petWidget().setDeckFocused(hasFocus);
     }
 
     private void hideSystemUi() {
@@ -245,6 +362,7 @@ public class DeckActivity extends Activity implements DeckHost {
     @Override protected void onResume() {
         super.onResume();
         polling = true;
+        neonDashboard.setDeckActive(prefs.neonLayout());
         handler.post(poll);
         AppUpdater.checkOnce(this, api);
         for (DeckWidget w : widgetViews.values()) w.onStart();
@@ -253,6 +371,8 @@ public class DeckActivity extends Activity implements DeckHost {
     @Override protected void onPause() {
         super.onPause();
         polling = false;
+        beatPoller.setActive(false);
+        neonDashboard.setDeckActive(false);
         handler.removeCallbacks(poll);
         for (DeckWidget w : widgetViews.values()) w.onStop();
     }
@@ -264,6 +384,7 @@ public class DeckActivity extends Activity implements DeckHost {
             api.get("/api/stats", new ApiClient.Callback() {
                 @Override public void onResult(JSONObject j, String error) {
                     for (DeckWidget w : widgetViews.values()) w.onStats(j);
+                    neonDashboard.showStats(j);
                     // Two misses in a row (about 4 s) mean the PC is gone; one answer brings the deck back.
                     if (j != null || (error != null && error.startsWith("Server error"))) { failedPolls = 0; setOffline(false); }
                     else if (++failedPolls >= 2) setOffline(true);
@@ -271,8 +392,7 @@ public class DeckActivity extends Activity implements DeckHost {
             });
             api.get("/api/nowplaying", new ApiClient.Callback() {
                 @Override public void onResult(JSONObject j, String error) {
-                    for (DeckWidget w : widgetViews.values()) w.onNowPlaying(j);
-                    maybeOfferPopcorn(j);
+                    showMedia(offline ? null : j);
                 }
             });
             if (!anyWidgetBusy()) {
@@ -292,6 +412,19 @@ public class DeckActivity extends Activity implements DeckHost {
             handler.postDelayed(this, POLL_MS);
         }
     };
+
+    private void showMedia(JSONObject media) {
+        for (DeckWidget widget : widgetViews.values()) widget.onNowPlaying(media);
+        mediaPlaying = media != null && "playing".equals(media.optString("status"));
+        neonDashboard.setPlaying(mediaPlaying);
+        updateBeatPolling();
+        maybeOfferPopcorn(media);
+    }
+
+    private void updateBeatPolling() {
+        beatPoller.setActive(polling && !offline && mediaPlaying && prefs.neonLayout()
+                && prefs.petMovement() == Prefs.PetMovement.DANCE);
+    }
 
     /** Offers Popcorn mode once each time a video starts playing fullscreen; asks again only after playback stops. */
     private void maybeOfferPopcorn(JSONObject j) {
@@ -343,6 +476,21 @@ public class DeckActivity extends Activity implements DeckHost {
         refresh();
     }
 
+    private void choosePage() {
+        if (deck == null) return;
+        final List<Deck.Page> pages = deck.pages;
+        String[] names = new String[pages.size()];
+        for (int i = 0; i < names.length; i++) names[i] = pages.get(i).name;
+        new AlertDialog.Builder(this).setTitle("Deck page")
+                .setSingleChoiceItems(names, pageIndex, (dialog, choice) -> {
+                    if (deck.pages == pages) {
+                        pageIndex = choice;
+                        refresh();
+                    }
+                    dialog.dismiss();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
     @Override public void showMenu() { mainMenu(); }
 
     @Override public void sendVolume(JSONObject body) {
@@ -361,8 +509,10 @@ public class DeckActivity extends Activity implements DeckHost {
                     if (deck == null) {
                         boolean reachable = error != null && (error.startsWith("Server error") || error.equals("Wrong token"));
                         if (reachable) {
-                            message.setText("Could not load the deck\n" + error + "\n\nTap Menu, then Change PC.");
+                            String details = "Could not load the deck\n" + error + "\n\nTap Menu, then Change PC.";
+                            message.setText(details);
                             message.setVisibility(View.VISIBLE);
+                            neonDashboard.showDeckError(details);
                         } else {
                             setOffline(true); // can't reach the PC at all: offer to wake it
                         }
@@ -409,9 +559,11 @@ public class DeckActivity extends Activity implements DeckHost {
         if (text.equals(deckJson)) return;
         deckJson = text;
         message.setVisibility(View.GONE);
+        neonDashboard.showDeckError("");
         boolean first = deck == null;
         deck = Deck.fromJson(j);
         pageIndex = Math.min(pageIndex, deck.pages.size() - 1);
+        if (first) showConnectionStatus();
         refresh();
         if (first) learnWakeInfo();
     }
@@ -447,18 +599,26 @@ public class DeckActivity extends Activity implements DeckHost {
 
     private void bindBoard() {
         if (deck == null || board == null) return;
+        if (prefs.neonLayout()) {
+            neonDashboard.showPage(deck, pageIndex, toggles);
+            return;
+        }
         placeButtons(page());
         Deck.Button[] by = new Deck.Button[DeckBoard.CELLS];
-        for (Deck.Button b : page().buttons) if (b.slot >= 0) by[b.slot] = face(b);
-        board.setButtons(by);
+        boolean[] active = new boolean[DeckBoard.CELLS];
+        for (Deck.Button b : page().buttons) if (b.slot >= 0) {
+            by[b.slot] = face(b);
+            active[b.slot] = by[b.slot] != b;
+        }
+        board.setButtons(by, active);
     }
 
     // ---------- running buttons ----------
-    private void run(final Deck.Button b, final ButtonView view) {
-        view.setBusy(true);
+    private void run(final Deck.Button b, final View view) {
+        setButtonBusy(view, true);
         ApiClient.Callback done = new ApiClient.Callback() {
             @Override public void onResult(JSONObject j, String error) {
-                view.setBusy(false);
+                setButtonBusy(view, false);
                 if (error != null) { toast(error); return; }
                 boolean ok = j.optBoolean("ok");
                 String out = j.optString("output", "").trim();
@@ -483,9 +643,14 @@ public class DeckActivity extends Activity implements DeckHost {
                 api.post("/api/action", body, done);
             }
         } catch (Exception e) {
-            view.setBusy(false);
+            setButtonBusy(view, false);
             toast(e.getMessage());
         }
+    }
+
+    private void setButtonBusy(View view, boolean busy) {
+        if (view instanceof ButtonView) ((ButtonView) view).setBusy(busy);
+        else neonDashboard.setBusy(view, busy);
     }
 
     private void showOutput(String title, String text) {
@@ -518,16 +683,70 @@ public class DeckActivity extends Activity implements DeckHost {
     }
 
     private void mainMenu() {
-        final String[] items = {"Popcorn mode", "PC monitor", "Wake PC", "Check for update (" + AppUpdater.installedName(this) + ")", "Change PC"};
+        final String[] items = {"Now Playing", "My pet", "Pet movement", "Deck layout", "Popcorn mode", "PC monitor", "Keycap colors", "Wake PC", "Check for update (" + AppUpdater.installedName(this) + ")", "Change PC"};
         new AlertDialog.Builder(this).setItems(items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 String item = items[which];
+                if (item.equals("Now Playing")) { mediaWidget().showPlayer(); return; }
+                if (item.equals("My pet")) { petWidget().showPet(); return; }
+                if (item.equals("Pet movement")) { choosePetMovement(); return; }
+                if (item.equals("Deck layout")) { chooseLayout(); return; }
                 if (item.equals("Popcorn mode")) { startActivity(new Intent(DeckActivity.this, PopcornActivity.class)); return; }
                 if (item.equals("PC monitor")) { startActivity(new Intent(DeckActivity.this, MonitorActivity.class)); return; }
+                if (item.equals("Keycap colors")) { showButtonAppearance(); return; }
                 if (item.equals("Wake PC")) { wakePc(); return; }
                 if (item.startsWith("Check for update")) { AppUpdater.check(DeckActivity.this, api, true); return; }
                 if (item.equals("Change PC")) { changePc(); return; }
             }
         }).show();
+    }
+
+    private void choosePetMovement() {
+        Prefs.PetMovement[] movements = Prefs.PetMovement.values();
+        String[] labels = new String[movements.length];
+        for (int i = 0; i < movements.length; i++) labels[i] = movements[i].label;
+        new AlertDialog.Builder(this).setTitle("Pet movement")
+                .setSingleChoiceItems(labels, prefs.petMovement().ordinal(),
+                        (dialog, choice) -> {
+                            Prefs.PetMovement movement = movements[choice];
+                            prefs.setPetMovement(movement);
+                            if (movement != Prefs.PetMovement.DOCK && !prefs.neonLayout()) {
+                                prefs.setNeonLayout(true);
+                                applyLayoutStyle();
+                            } else applyWidgets();
+                            dialog.dismiss();
+                        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void chooseLayout() {
+        new AlertDialog.Builder(this).setTitle("Deck layout")
+                .setSingleChoiceItems(new String[]{"Album layout", "Classic grid"}, prefs.neonLayout() ? 0 : 1,
+                        (dialog, choice) -> {
+                            prefs.setNeonLayout(choice == 0);
+                            applyLayoutStyle();
+                            dialog.dismiss();
+                        })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void showButtonAppearance() {
+        new AlertDialog.Builder(this).setTitle("Keycap colors")
+                .setSingleChoiceItems(new String[]{"Graphite and ivory", "Use PC button colors"},
+                        prefs.useButtonColors() ? 1 : 0, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        prefs.setUseButtonColors(which == 1);
+                        applyButtonAppearance();
+                        dialog.dismiss();
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void applyButtonAppearance() {
+        boolean useColors = prefs.useButtonColors();
+        board.useButtonColors(useColors);
+        wakeTile.useButtonColors(useColors);
+        for (DeckWidget widget : widgetViews.values()) {
+            if (widget.view() instanceof ButtonView) ((ButtonView) widget.view()).useButtonColors(useColors);
+        }
     }
 }

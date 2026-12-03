@@ -55,6 +55,10 @@ final class AppUpdater {
 
     /** manual = the user asked, so also say when there is nothing new. */
     static void check(final Activity a, final ApiClient api, final boolean manual) {
+        if (a.getPackageName().endsWith(".preview")) {
+            if (manual) toast(a, "Install a newer preview APK to update");
+            return;
+        }
         api.get("/api/app", new ApiClient.Callback() {
             @Override public void onResult(JSONObject j, String error) {
                 if (a.isFinishing()) return;
@@ -66,7 +70,7 @@ final class AppUpdater {
                 if (offered > installedCode(a)) {
                     if (manual || offered != declinedVersion) offer(a, api, j);
                 } else if (manual) {
-                    toast(a, "DockBuddy is up to date (" + installedName(a) + ")");
+                    toast(a, a.getString(R.string.app_name) + " is up to date (" + installedName(a) + ")");
                 }
             }
         });
@@ -75,7 +79,7 @@ final class AppUpdater {
     private static void offer(final Activity a, final ApiClient api, final JSONObject info) {
         final int offered = info.optInt("versionCode");
         new AlertDialog.Builder(a).setTitle("Update available")
-                .setMessage("DockBuddy " + info.optString("versionName") + " is available from your PC (you have "
+                .setMessage(a.getString(R.string.app_name) + " " + info.optString("versionName") + " is available from your PC (you have "
                         + installedName(a) + ").\n\nUpdate now?")
                 .setPositiveButton("Update", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { install(a, api); }
@@ -88,7 +92,7 @@ final class AppUpdater {
     private static void install(final Activity a, ApiClient api) {
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(a).setTitle("Allow installing")
-                    .setMessage("Android needs your permission for DockBuddy to install its own updates. "
+                    .setMessage("Android needs your permission for " + a.getString(R.string.app_name) + " to install its own updates. "
                             + "Turn on \"Allow from this source\" on the next screen, come back and try again.")
                     .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int w) {
@@ -124,7 +128,7 @@ final class AppUpdater {
     private static void launchInstaller(Activity a, File apk) {
         Intent i = new Intent(Intent.ACTION_VIEW);
         if (Build.VERSION.SDK_INT >= 24) {
-            i.setDataAndType(ApkProvider.URI, "application/vnd.android.package-archive");
+            i.setDataAndType(ApkProvider.updateUri(a), "application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } else {
             makeReadable(a, apk);

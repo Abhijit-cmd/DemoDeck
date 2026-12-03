@@ -22,7 +22,7 @@ class VolumeWidget extends DeckWidget {
 
     @Override public void onConfigChanged(Deck.Widget config, int cellPx) {
         super.onConfigChanged(config, cellPx);
-        tile.setAccent(color(0x1E88E5));
+        tile.setAccent(color(Tile.ACCENT));
     }
 
     @Override public void onVolume(int level, boolean muted) {

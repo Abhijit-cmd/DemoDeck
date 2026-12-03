@@ -51,7 +51,7 @@ public class ConnectActivity extends Activity {
         root.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        left.addView(Ui.text(this, "DockBuddy", 26));
+        left.addView(Ui.text(this, getString(R.string.app_name), 26));
         left.addView(Ui.text(this, "Run DockBuddy.Server.exe on the PC. It prints its address and token.", 14));
 
         saved = new LinearLayout(this);

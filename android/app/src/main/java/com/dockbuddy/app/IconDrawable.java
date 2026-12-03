@@ -18,7 +18,8 @@ public class IconDrawable extends Drawable {
 
     public static final String[] NAMES = {
             "volume_up", "volume_down", "mute", "play", "pause", "playpause", "next", "prev", "lock", "power", "restart",
-            "sleep", "app", "globe", "folder", "terminal", "desktop", "screen", "chip", "mic", "mic_off"
+            "sleep", "app", "globe", "folder", "terminal", "desktop", "screen", "chip", "mic", "mic_off",
+            "code", "discord", "file", "palette", "search", "save", "format", "git", "debug"
     };
 
     private final String name;
@@ -129,10 +130,10 @@ public class IconDrawable extends Drawable {
             rrect(0.60f, 0.2f, 0.70f, 0.8f, 0.03f, fill);
             rrect(0.76f, 0.2f, 0.86f, 0.8f, 0.03f, fill);
         } else if (name.equals("lock")) {
-            rrect(0.22f, 0.45f, 0.78f, 0.85f, 0.06f, fill);
-            arc(0.32f, 0.15f, 0.68f, 0.7f, 180, 180);
-            line(0.32f, 0.42f, 0.32f, 0.45f);
-            line(0.68f, 0.42f, 0.68f, 0.45f);
+            rrect(0.22f, 0.45f, 0.78f, 0.85f, 0.06f, stroke);
+            arc(0.32f, 0.15f, 0.68f, 0.51f, 180, 180);
+            line(0.32f, 0.33f, 0.32f, 0.45f);
+            line(0.68f, 0.33f, 0.68f, 0.45f);
         } else if (name.equals("power")) {
             arc(0.2f, 0.2f, 0.8f, 0.8f, -60, 300);
             line(0.5f, 0.12f, 0.5f, 0.48f);
@@ -141,7 +142,13 @@ public class IconDrawable extends Drawable {
             path.reset(); path.moveTo(x(0.62f), y(0.1f)); path.lineTo(x(0.86f), y(0.3f)); path.lineTo(x(0.56f), y(0.34f)); path.close();
             drawPath();
         } else if (name.equals("sleep")) {
-            text("Zz", 0.5f, 0.66f, 0.5f);
+            path.reset();
+            path.moveTo(x(0.56f), y(0.15f));
+            path.cubicTo(x(0.17f), y(0.11f), x(0.06f), y(0.52f), x(0.24f), y(0.73f));
+            path.cubicTo(x(0.40f), y(0.94f), x(0.74f), y(0.88f), x(0.85f), y(0.65f));
+            path.cubicTo(x(0.55f), y(0.71f), x(0.37f), y(0.40f), x(0.56f), y(0.15f));
+            path.close();
+            cv.drawPath(path, stroke);
         } else if (name.equals("app")) {
             for (int i = 0; i < 2; i++) for (int k = 0; k < 2; k++) {
                 float l = 0.18f + i * 0.34f, t = 0.18f + k * 0.34f;
@@ -155,14 +162,63 @@ public class IconDrawable extends Drawable {
             path.reset();
             path.moveTo(x(0.12f), y(0.24f)); path.lineTo(x(0.40f), y(0.24f)); path.lineTo(x(0.48f), y(0.34f)); path.lineTo(x(0.88f), y(0.34f));
             path.lineTo(x(0.88f), y(0.78f)); path.lineTo(x(0.12f), y(0.78f)); path.close();
-            int alpha = fill.getAlpha();
-            fill.setAlpha(alpha * 150 / 255);     // back panel is translucent so the folder has depth
-            drawPath();
-            fill.setAlpha(alpha);
-            rrect(0.12f, 0.42f, 0.88f, 0.78f, 0.04f, fill);   // solid front panel
+            cv.drawPath(path, stroke);
         } else if (name.equals("terminal")) {
             rrect(0.12f, 0.22f, 0.88f, 0.78f, 0.06f, stroke);
-            text(">_", 0.5f, 0.6f, 0.3f);
+            line(0.27f, 0.39f, 0.41f, 0.5f); line(0.41f, 0.5f, 0.27f, 0.61f);
+            line(0.48f, 0.61f, 0.68f, 0.61f);
+        } else if (name.equals("code")) {
+            line(0.31f, 0.29f, 0.12f, 0.5f); line(0.12f, 0.5f, 0.31f, 0.71f);
+            line(0.69f, 0.29f, 0.88f, 0.5f); line(0.88f, 0.5f, 0.69f, 0.71f);
+            line(0.57f, 0.2f, 0.43f, 0.8f);
+        } else if (name.equals("discord")) {
+            path.reset();
+            path.moveTo(x(0.28f), y(0.31f));
+            path.quadTo(x(0.5f), y(0.19f), x(0.72f), y(0.31f));
+            path.quadTo(x(0.82f), y(0.35f), x(0.86f), y(0.66f));
+            path.quadTo(x(0.76f), y(0.78f), x(0.65f), y(0.77f));
+            path.lineTo(x(0.59f), y(0.70f));
+            path.lineTo(x(0.41f), y(0.70f));
+            path.lineTo(x(0.35f), y(0.77f));
+            path.quadTo(x(0.24f), y(0.78f), x(0.14f), y(0.66f));
+            path.quadTo(x(0.18f), y(0.35f), x(0.28f), y(0.31f));
+            path.close();
+            cv.drawPath(path, stroke);
+            cv.drawCircle(x(0.39f), y(0.53f), 0.043f * u, fill);
+            cv.drawCircle(x(0.61f), y(0.53f), 0.043f * u, fill);
+        } else if (name.equals("file")) {
+            path.reset();
+            path.moveTo(x(0.24f), y(0.14f)); path.lineTo(x(0.60f), y(0.14f));
+            path.lineTo(x(0.78f), y(0.33f)); path.lineTo(x(0.78f), y(0.86f));
+            path.lineTo(x(0.24f), y(0.86f)); path.close();
+            cv.drawPath(path, stroke);
+            line(0.59f, 0.15f, 0.59f, 0.34f); line(0.59f, 0.34f, 0.78f, 0.34f);
+            line(0.37f, 0.50f, 0.65f, 0.50f); line(0.37f, 0.66f, 0.61f, 0.66f);
+        } else if (name.equals("palette") || name.equals("format")) {
+            if (name.equals("palette")) rrect(0.13f, 0.21f, 0.87f, 0.79f, 0.07f, stroke);
+            line(0.27f, 0.36f, 0.73f, 0.36f);
+            line(0.27f, 0.51f, 0.61f, 0.51f);
+            line(0.27f, 0.66f, 0.73f, 0.66f);
+        } else if (name.equals("search")) {
+            cv.drawCircle(x(0.43f), y(0.43f), 0.24f * u, stroke);
+            line(0.60f, 0.60f, 0.83f, 0.83f);
+        } else if (name.equals("save")) {
+            rrect(0.19f, 0.17f, 0.81f, 0.83f, 0.07f, stroke);
+            rrect(0.34f, 0.17f, 0.67f, 0.41f, 0.025f, stroke);
+            rrect(0.33f, 0.59f, 0.67f, 0.83f, 0.025f, stroke);
+        } else if (name.equals("git")) {
+            line(0.33f, 0.34f, 0.33f, 0.66f);
+            line(0.67f, 0.34f, 0.67f, 0.43f); line(0.67f, 0.43f, 0.34f, 0.59f);
+            cv.drawCircle(x(0.33f), y(0.25f), 0.085f * u, stroke);
+            cv.drawCircle(x(0.67f), y(0.25f), 0.085f * u, stroke);
+            cv.drawCircle(x(0.33f), y(0.75f), 0.085f * u, stroke);
+        } else if (name.equals("debug")) {
+            rrect(0.30f, 0.32f, 0.70f, 0.78f, 0.17f, stroke);
+            arc(0.38f, 0.18f, 0.62f, 0.44f, 180, 180);
+            for (int i = 0; i < 3; i++) {
+                float y = 0.4f + i * 0.14f;
+                line(0.17f, y, 0.30f, y); line(0.70f, y, 0.83f, y);
+            }
         } else if (name.equals("desktop") || name.equals("screen")) {
             rrect(0.12f, 0.18f, 0.88f, 0.64f, 0.04f, stroke);
             line(0.5f, 0.64f, 0.5f, 0.8f);
@@ -210,6 +266,10 @@ public class IconDrawable extends Drawable {
         } else if (name.equals("pages")) {
             rrect(0.30f, 0.14f, 0.84f, 0.66f, 0.06f, stroke);
             rrect(0.16f, 0.34f, 0.70f, 0.86f, 0.06f, fill);
+        } else if (name.equals("menu")) {
+            line(0.18f, 0.28f, 0.82f, 0.28f);
+            line(0.18f, 0.50f, 0.82f, 0.50f);
+            line(0.18f, 0.72f, 0.82f, 0.72f);
         } else if (name.equals("more")) {
             for (int i = 0; i < 3; i++) cv.drawCircle(x(0.22f + i * 0.28f), y(0.5f), 0.075f * u, fill);
         } else if (name.equals("plus")) {

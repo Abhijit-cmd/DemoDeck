@@ -2,6 +2,7 @@ package com.dockbuddy.app;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -13,9 +14,11 @@ import java.io.FileNotFoundException;
 
 /** Hands the downloaded update APK to the system installer (Android 7+ does not accept file:// links). */
 public class ApkProvider extends ContentProvider {
-    static final String AUTHORITY = "com.dockbuddy.app.apk";
-    static final Uri URI = Uri.parse("content://" + AUTHORITY + "/update.apk");
     private static final String MIME = "application/vnd.android.package-archive";
+
+    static Uri updateUri(Context context) {
+        return Uri.parse("content://" + context.getPackageName() + ".apk/update.apk");
+    }
 
     @Override public boolean onCreate() { return true; }
 

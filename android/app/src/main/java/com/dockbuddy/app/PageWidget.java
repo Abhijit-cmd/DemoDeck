@@ -11,6 +11,7 @@ class PageWidget extends DeckWidget {
     PageWidget(final DeckHost host) {
         super(host);
         tile = new ButtonView(host.context());
+        tile.setActivated(true);
         tile.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.nextPage(); }
         });

@@ -11,6 +11,14 @@ import java.util.List;
 
 /** Saved connection details: the PC in use, plus every PC this phone has paired with. */
 public class Prefs {
+    enum PetMovement {
+        DANCE("Dance with music"), ROAM("Roam with music"), DOCK("Stay in the dock");
+
+        final String label;
+
+        PetMovement(String label) { this.label = label; }
+    }
+
     /** A PC this phone has paired with. */
     public static class Pc {
         public String name = "", host = "", token = "";
@@ -31,6 +39,29 @@ public class Prefs {
     public String host() { return sp.getString("host", ""); }
     public int port() { return sp.getInt("port", 8765); }
     public String token() { return sp.getString("token", ""); }
+
+    public boolean useButtonColors() { return sp.getBoolean("use_button_colors", false); }
+
+    public void setUseButtonColors(boolean value) { sp.edit().putBoolean("use_button_colors", value).apply(); }
+
+    public boolean neonLayout() { return sp.getBoolean("neon_layout", true); }
+
+    public void setNeonLayout(boolean value) { sp.edit().putBoolean("neon_layout", value).apply(); }
+
+    PetMovement petMovement() {
+        String saved = sp.getString("pet_movement", "");
+        for (PetMovement movement : PetMovement.values()) {
+            if (movement.name().equals(saved)) return movement;
+        }
+        if (sp.contains("roaming_pet")) return sp.getBoolean("roaming_pet", true) ? PetMovement.ROAM : PetMovement.DOCK;
+        return PetMovement.DANCE;
+    }
+
+    void setPetMovement(PetMovement movement) { sp.edit().putString("pet_movement", movement.name()).apply(); }
+
+    public String petName() { return sp.getString("pet_name", ""); }
+
+    public void setPetName(String name) { sp.edit().putString("pet_name", name).apply(); }
 
     public boolean isConfigured() { return host().length() > 0 && token().length() > 0; }
 

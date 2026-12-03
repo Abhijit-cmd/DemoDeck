@@ -42,7 +42,7 @@ public sealed partial class MainForm : Form
     {
         if (_loading) return; // initial state, nothing to write
         try { GuiLauncher.SetAutostart(chkAutostart.Checked); }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "DockBuddy", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "DemoDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
     private void EditLayout()
@@ -53,7 +53,7 @@ public sealed partial class MainForm : Form
 
     private void CopyToken()
     {
-        try { Clipboard.SetText(_info.Token); trayIcon.ShowBalloonTip(1500, "DockBuddy", "Token copied", ToolTipIcon.Info); }
+        try { Clipboard.SetText(_info.Token); trayIcon.ShowBalloonTip(1500, "DemoDeck", "Token copied", ToolTipIcon.Info); }
         catch { /* clipboard can be locked by another app; nothing useful to do */ }
     }
 
@@ -62,7 +62,7 @@ public sealed partial class MainForm : Form
         Hide(); // a hidden window has no taskbar button
         if (_tipShown) return;
         _tipShown = true;
-        trayIcon.ShowBalloonTip(2500, "DockBuddy is still running", "Click the tray icon to open it again.", ToolTipIcon.Info);
+        trayIcon.ShowBalloonTip(2500, "DemoDeck is still running", "Click the tray icon to open it again.", ToolTipIcon.Info);
     }
 
     public void ShowFromTray()

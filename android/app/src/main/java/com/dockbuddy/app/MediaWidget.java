@@ -1,164 +1,258 @@
 package com.dockbuddy.app;
 
-import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.SystemClock;
-import android.view.MotionEvent;
 import android.view.View;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
-/**
- * One tile for the PC's media: previous, play/pause and next. Three segments in a row when the widget
- * is wider than tall, stacked otherwise. The middle icon follows what the PC is doing (pause while playing).
- */
-class MediaWidget extends DeckWidget {
-    private static final String[] COMMANDS = {"prev", "playpause", "next"};
+/** The board and expanded player share the PC's media state and transport. */
+final class MediaWidget extends DeckWidget {
+    interface ArtworkListener { void onCoverChanged(Bitmap cover); }
 
-    private final Strip strip;
-    private boolean playing;
-    private long optimisticUntil; // until then polled state is ignored
-    private int taps;
+    static final int PREVIOUS = 0, PLAY_PAUSE = 1, NEXT = 2;
+    private static final String[] COMMANDS = {"prev", "playpause", "next"};
+    private static final int MAX_ARTWORK_BYTES = 256 * 1024;
+
+    private final MediaPanel panel;
+    private final NeonPlayerView neonPlayer;
+    private Dialog playerDialog;
+    private MediaPlayerView player;
+    private boolean started;
+    private boolean neonVisible;
+    private String desiredArtwork = "", requestedArtwork = "", cachedArtwork = "";
+    private Bitmap cover;
+    private long retryArtworkAfter;
+    private long optimisticUntil;
+    private boolean optimisticPlaying;
+    private int playRequest;
+    private State state = new State(false, null);
+    private ArtworkListener artworkListener;
 
     MediaWidget(DeckHost host) {
         super(host);
-        strip = new Strip(host.context());
+        panel = new MediaPanel(host.context(), this);
+        neonPlayer = new NeonPlayerView(host.context(), new NeonPlayerView.Listener() {
+            @Override public void onTransport(int command) { control(command); }
+            @Override public void onSeek(int seconds) { seek(seconds); }
+            @Override public void onVolume(int level) {
+                try { host.sendVolume(new JSONObject().put("level", level)); }
+                catch (JSONException e) { host.toast(e.getMessage()); }
+            }
+            @Override public void onOpenPlayer() { showPlayer(); }
+        });
+        render();
     }
 
-    @Override public View view() { return strip; }
+    @Override public View view() { return panel; }
+
+    NeonPlayerView neonView() { return neonPlayer; }
+
+    void setArtworkListener(ArtworkListener listener) {
+        artworkListener = listener;
+        listener.onCoverChanged(currentCover());
+    }
+
+    void setNeonVisible(boolean neonVisible) {
+        this.neonVisible = neonVisible;
+        loadArtwork();
+    }
+
+    @Override public void onVolume(int level, boolean muted) { neonPlayer.updateVolume(level, muted); }
 
     @Override public void onConfigChanged(Deck.Widget config, int cellPx) {
         super.onConfigChanged(config, cellPx);
-        strip.setTint(color(0x37474F));
+        panel.setTint(color(Tile.BG));
+        loadArtwork();
     }
 
-    @Override public void onNowPlaying(JSONObject j) {
-        boolean now = j != null && "playing".equals(j.optString("status"));
-        if (SystemClock.uptimeMillis() < optimisticUntil && now != playing) return; // the PC hasn't caught up with the tap yet
-        optimisticUntil = 0;
-        if (now == playing) return;
-        playing = now;
-        strip.setPlaying(now);
+    @Override public void onStart() {
+        started = true;
+        loadArtwork();
     }
 
-    /** Play/pause flips its icon at once and goes back if the PC refuses; previous/next just send. */
-    private void send(int segment) {
-        final boolean toggles = segment == 1;
-        final boolean before = playing;
-        final int tap = ++taps;
-        if (toggles) {
-            playing = !before;
+    @Override public void onStop() {
+        started = false;
+        if (playerDialog != null) playerDialog.dismiss();
+    }
+
+    @Override public void onNowPlaying(JSONObject json) {
+        State next = new State(true, json);
+        if (!next.hasSession || !next.isSameTrack(state)) {
+            optimisticUntil = 0;
+            ++playRequest;
+        }
+        state = next;
+        if (state.playing == optimisticPlaying) optimisticUntil = 0;
+        if (!desiredArtwork.equals(next.artworkId)) {
+            desiredArtwork = next.artworkId;
+            retryArtworkAfter = 0;
+        }
+        loadArtwork();
+        render();
+    }
+
+    void showPlayer() {
+        if (!started || playerDialog != null) return;
+        player = new MediaPlayerView(host.context(), this);
+        playerDialog = player.createDialog();
+        playerDialog.setOnDismissListener(dialog -> {
+            playerDialog = null;
+            player = null;
+        });
+        loadArtwork();
+        render();
+        player.show(playerDialog);
+    }
+
+    void control(int command) {
+        if (!state.canRun(command)) return;
+        boolean toggle = command == PLAY_PAUSE;
+        int request = playRequest;
+        if (toggle && state.hasSession) {
+            request = ++playRequest;
+            optimisticPlaying = !isPlaying();
             optimisticUntil = SystemClock.uptimeMillis() + 2500;
-            strip.setPlaying(playing);
+            render();
         }
+        final int currentRequest = request;
+        send(COMMANDS[command], () -> {
+            if (toggle && currentRequest == playRequest) {
+                optimisticUntil = 0;
+                render();
+            }
+        });
+    }
+
+    void seek(int seconds) {
+        if (state.canSeek) send("seekto:" + Math.max(0, Math.min(seconds, state.duration)), null);
+    }
+
+    private void send(String command, Runnable onFailure) {
         try {
-            host.api().post("/api/action", new JSONObject().put("type", "media").put("value", COMMANDS[segment]), new ApiClient.Callback() {
-                @Override public void onResult(JSONObject j, String error) {
-                    boolean ok = error == null && j != null && j.optBoolean("ok");
-                    if (ok) return;
-                    host.toast(error != null ? error : j.optString("error", "failed"));
-                    if (toggles && tap == taps) undo(before);
-                }
+            JSONObject body = new JSONObject().put("type", "media").put("value", command);
+            host.api().post("/api/action", body, (json, error) -> {
+                if (error == null && json != null && json.optBoolean("ok")) return;
+                String message = json == null ? "Media control failed" : json.optString("error", "Media control failed");
+                if (started) host.toast(error == null ? message : error);
+                if (onFailure != null) onFailure.run();
             });
-        } catch (Exception e) {
-            host.toast(String.valueOf(e.getMessage()));
-            if (toggles) undo(before);
+        } catch (JSONException e) {
+            if (started) host.toast(e.getMessage());
+            if (onFailure != null) onFailure.run();
         }
     }
 
-    private void undo(boolean before) {
-        playing = before;
-        optimisticUntil = 0;
-        strip.setPlaying(before);
-    }
-
-    private class Strip extends View {
-        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint press = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint divider = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rect = new RectF();
-        private final RectF seg = new RectF();
-        private final float density;
-        private final IconDrawable prev = new IconDrawable("prev", "");
-        private final IconDrawable play = new IconDrawable("play", "");
-        private final IconDrawable pause = new IconDrawable("pause", "");
-        private final IconDrawable next = new IconDrawable("next", "");
-        private boolean isPlaying;
-        private int down = -1;
-
-        Strip(Context c) {
-            super(c);
-            density = c.getResources().getDisplayMetrics().density;
-            press.setColor(0x55000000);
-            divider.setColor(0x33FFFFFF);
-        }
-
-        void setTint(int color) { bg.setColor(color); invalidate(); }
-
-        void setPlaying(boolean p) { isPlaying = p; invalidate(); }
-
-        private boolean horizontal() { return getWidth() >= getHeight(); }
-
-        /** The bounds of one of the three segments inside the tile. */
-        private void segment(int i, RectF out) {
-            if (horizontal()) {
-                float w = rect.width() / 3f;
-                out.set(rect.left + i * w, rect.top, rect.left + (i + 1) * w, rect.bottom);
-            } else {
-                float h = rect.height() / 3f;
-                out.set(rect.left, rect.top + i * h, rect.right, rect.top + (i + 1) * h);
-            }
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            float pad = Tile.pad(density), r = Tile.radius(density);
-            rect.set(pad, pad, getWidth() - pad, getHeight() - pad);
-            c.drawRoundRect(rect, r, r, bg);
-            IconDrawable[] icons = {prev, isPlaying ? pause : play, next};
-            for (int i = 0; i < 3; i++) {
-                segment(i, seg);
-                if (i == down) c.drawRoundRect(seg, r, r, press);
-                float size = Math.min(seg.width(), seg.height()) * 0.5f;
-                int l = (int) (seg.centerX() - size / 2f), t = (int) (seg.centerY() - size / 2f);
-                icons[i].setBounds(l, t, (int) (l + size), (int) (t + size));
-                icons[i].draw(c);
-                if (i > 0) {
-                    float inset = Math.min(seg.width(), seg.height()) * 0.2f;
-                    if (horizontal()) c.drawRect(seg.left - density / 2f, seg.top + inset, seg.left + density / 2f, seg.bottom - inset, divider);
-                    else c.drawRect(seg.left + inset, seg.top - density / 2f, seg.right - inset, seg.top + density / 2f, divider);
+    private void loadArtwork() {
+        if (!started || (player == null && !neonVisible && panel.getVisibility() != View.VISIBLE)
+                || desiredArtwork.isEmpty() || cachedArtwork.equals(desiredArtwork)
+                || !requestedArtwork.isEmpty() || SystemClock.uptimeMillis() < retryArtworkAfter) return;
+        final String id = desiredArtwork;
+        requestedArtwork = id;
+        host.api().getBytes("/api/nowplaying/artwork/" + id, MAX_ARTWORK_BYTES, data -> {
+            requestedArtwork = "";
+            if (id.equals(desiredArtwork)) {
+                Bitmap bitmap = decodeCover(data);
+                if (bitmap != null) {
+                    cachedArtwork = id;
+                    cover = bitmap;
+                } else {
+                    retryArtworkAfter = SystemClock.uptimeMillis() + 15000;
                 }
+                render();
             }
+            loadArtwork();
+        });
+    }
+
+    private static Bitmap decodeCover(byte[] data) {
+        if (data == null) return null;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+        int edge = Math.max(options.outWidth, options.outHeight);
+        options.inSampleSize = 1;
+        while (edge / options.inSampleSize > 384) options.inSampleSize *= 2;
+        options.inJustDecodeBounds = false;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, options);
+    }
+
+    private boolean isPlaying() {
+        return SystemClock.uptimeMillis() < optimisticUntil ? optimisticPlaying : state.playing;
+    }
+
+    private Bitmap currentCover() { return cachedArtwork.equals(desiredArtwork) ? cover : null; }
+
+    private void render() {
+        Bitmap currentCover = currentCover();
+        panel.render(state, currentCover, isPlaying());
+        neonPlayer.render(state, currentCover, isPlaying());
+        if (player != null) player.render(state, currentCover, isPlaying());
+        if (artworkListener != null) artworkListener.onCoverChanged(currentCover);
+    }
+
+    static final class State {
+        final String title, artist, app, status, artworkId;
+        final boolean connected, hasSession, playing, canSeek;
+        final int duration, position;
+        private final boolean canPlayPause, canPrevious, canNext;
+
+        State(boolean received, JSONObject json) {
+            connected = json != null;
+            status = json == null ? (received ? "disconnected" : "connecting") : json.optString("status", "none");
+            hasSession = connected && !status.equals("none");
+            playing = status.equals("playing");
+            title = hasSession ? field(json, "title") : "";
+            artist = hasSession ? field(json, "artist") : "";
+            app = hasSession ? field(json, "app") : "";
+            duration = hasSession ? Math.max(0, json.optInt("durationSeconds")) : 0;
+            position = hasSession ? Math.min(duration, Math.max(0, json.optInt("positionSeconds"))) : 0;
+            canSeek = duration > 0 && json.optBoolean("canSeek");
+            canPlayPause = connected && json.optBoolean("canPlayPause", true);
+            canPrevious = connected && json.optBoolean("canPrevious", true);
+            canNext = connected && json.optBoolean("canNext", true);
+            String id = hasSession ? field(json, "artworkId") : "";
+            artworkId = id.matches("[A-Za-z0-9_-]{1,128}") ? id : "";
         }
 
-        private int segmentAt(float x, float y) {
-            if (!rect.contains(x, y)) return -1;
-            float f = horizontal() ? (x - rect.left) / rect.width() : (y - rect.top) / rect.height();
-            return Math.min(2, (int) (f * 3));
+        String displayTitle() {
+            if (!title.isEmpty()) return title;
+            if (hasSession) return "Untitled media";
+            if (connected) return "No media playing";
+            return status.equals("connecting") ? "Connecting to PC" : "PC disconnected";
         }
 
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getAction()) {
-                case MotionEvent.ACTION_DOWN:
-                    down = segmentAt(e.getX(), e.getY());
-                    invalidate();
-                    return down >= 0;
-                case MotionEvent.ACTION_MOVE:
-                    if (down >= 0 && segmentAt(e.getX(), e.getY()) != down) { down = -1; invalidate(); }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    int hit = down;
-                    down = -1;
-                    invalidate();
-                    if (hit >= 0 && segmentAt(e.getX(), e.getY()) == hit) send(hit);
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    down = -1;
-                    invalidate();
-                    return true;
-            }
-            return false;
+        String detail(boolean isPlaying) {
+            if (!hasSession) return connected ? "Play something on your PC" : "";
+            return join(artist, sourceAndStatus(isPlaying));
+        }
+
+        String sourceAndStatus(boolean isPlaying) {
+            if (!hasSession) return "";
+            String displayStatus = isPlaying ? "Playing" : (status.equals("stopped") ? "Stopped" : "Paused");
+            return join(app, displayStatus);
+        }
+
+        boolean canRun(int command) {
+            return command == PLAY_PAUSE ? canPlayPause : (command == PREVIOUS ? canPrevious : canNext);
+        }
+
+        boolean isSameTrack(State other) {
+            return title.equals(other.title) && artist.equals(other.artist) && app.equals(other.app);
+        }
+
+        private static String field(JSONObject json, String key) {
+            return json.isNull(key) ? "" : json.optString(key).trim();
+        }
+
+        private static String join(String left, String right) {
+            if (left.isEmpty()) return right;
+            if (right.isEmpty()) return left;
+            return left + " · " + right;
         }
     }
 }

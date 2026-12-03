@@ -2,6 +2,7 @@ package com.dockbuddy.app;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -64,6 +65,11 @@ public class ApiClient {
 
     /** Downloads a binary resource (custom icon) in the background; delivers null on failure. */
     public void getBytes(final String path, final BytesCallback cb) {
+        getBytes(path, Integer.MAX_VALUE, cb);
+    }
+
+    /** Stops reading once the response would exceed maxBytes, including chunked responses. */
+    public void getBytes(final String path, final int maxBytes, final BytesCallback cb) {
         POOL.execute(new Runnable() {
             @Override public void run() {
                 byte[] data = null;
@@ -73,13 +79,16 @@ public class ApiClient {
                     c.setConnectTimeout(4000);
                     c.setReadTimeout(15000);
                     c.setRequestProperty("X-DockBuddy-Token", token);
-                    if (c.getResponseCode() == 200) {
-                        InputStream in = c.getInputStream();
+                    if (c.getResponseCode() == 200 && c.getContentLength() <= maxBytes) {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        byte[] buf = new byte[4096];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        in.close();
+                        try (InputStream in = c.getInputStream()) {
+                            byte[] buf = new byte[4096];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                if (n > maxBytes - out.size()) throw new IOException("Response too large");
+                                out.write(buf, 0, n);
+                            }
+                        }
                         data = out.toByteArray();
                     }
                 } catch (Exception ignored) {
@@ -148,13 +157,34 @@ public class ApiClient {
     public void get(String path, Callback cb) { call("GET", path, null, cb); }
     public void post(String path, JSONObject body, Callback cb) { call("POST", path, body, cb); }
 
+    interface TimedCallback {
+        void onResult(JSONObject json, long sentAt, long receivedAt);
+    }
+
+    /** Times a short request on the network worker, where queueing on the UI thread cannot skew it. */
+    void getTimed(String path, TimedCallback callback) {
+        POOL.execute(() -> {
+            long sentAt = SystemClock.uptimeMillis();
+            JSONObject result = null;
+            try { result = request("GET", path, null, 1200, 1200); }
+            catch (Exception ignored) { }
+            long receivedAt = SystemClock.uptimeMillis();
+            JSONObject reply = result;
+            MAIN.post(() -> callback.onResult(reply, sentAt, receivedAt));
+        });
+    }
+
     /** Blocking request; throws IOException with a readable message on failure. */
     public JSONObject request(String method, String path, JSONObject body) throws Exception {
+        return request(method, path, body, 4000, 35000);
+    }
+
+    private JSONObject request(String method, String path, JSONObject body, int connectTimeout, int readTimeout) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
         try {
             c.setRequestMethod(method);
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(35000);
+            c.setConnectTimeout(connectTimeout);
+            c.setReadTimeout(readTimeout);
             c.setRequestProperty("X-DockBuddy-Token", token);
             c.setRequestProperty("Accept", "application/json");
             if (body != null) {

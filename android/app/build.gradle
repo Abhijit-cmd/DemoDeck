@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def sideBySidePreview = providers.gradleProperty('dockBuddySideBySide').isPresent()
+
 android {
     namespace 'com.dockbuddy.app'
     compileSdk 34
@@ -12,6 +14,7 @@ android {
         targetSdk 34
         versionCode 10
         versionName "1.9"
+        manifestPlaceholders = [appLabel: '@string/app_name']
     }
 
     // Optional: sign with your own key (CI release workflow sets these from repository secrets) so updates keep
@@ -28,6 +31,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (sideBySidePreview) {
+                applicationIdSuffix '.preview'
+                manifestPlaceholders['appLabel'] = 'DemoDeck Preview'
+            }
+        }
         release {
             minifyEnabled false
         }

@@ -228,15 +228,13 @@ public class ConfigStore
         Version = DeckLayout.CurrentVersion,
         Pages = new()
         {
+            CodingDeck.Create(),
             new DeckPage
             {
                 Name = "Main",
-                Widgets = DeckLayout.DefaultWidgets(),
+                Widgets = DefaultMainWidgets(),
                 Buttons = new()
                 {
-                    B("Previous", "prev", "#43A047", "keys", "media_prev"),
-                    B("Play/Pause", "playpause", "#43A047", "keys", "media_play_pause"),
-                    B("Next", "next", "#43A047", "keys", "media_next"),
                     B("Lock PC", "lock", "#6D4C41", "system", "lock"),
                     B("Task Mgr", "chip", "#546E7A", "keys", "ctrl+shift+esc"),
                     B("Desktop", "desktop", "#00897B", "keys", "win+d"),
@@ -264,6 +262,13 @@ public class ConfigStore
             }
         }
     };
+
+    private static List<DeckWidget> DefaultMainWidgets()
+    {
+        var widgets = DeckLayout.DefaultWidgets();
+        widgets.First(widget => widget.Kind == "media").Visible = true;
+        return widgets;
+    }
 }
 
 /// <summary>

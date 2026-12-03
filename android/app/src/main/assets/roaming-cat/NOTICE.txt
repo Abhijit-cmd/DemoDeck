@@ -1,0 +1,8 @@
+The roaming cat adapts Homepage Cat by AsleepX (MIT).
+https://github.com/AsleepX/homepage-cat
+
+The SVG contours come from src/markup.js and the standing and sleeping
+contours and diagonal walking gait from src/cat.js and src/cat-pose.js.
+DockBuddy redraws the rig with native Android Canvas paths, adds a cream
+outline and facial details, and uses the dashboard's existing layout and
+playback state to guide its motion.

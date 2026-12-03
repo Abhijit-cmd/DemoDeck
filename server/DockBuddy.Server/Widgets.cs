@@ -39,11 +39,10 @@ public static class WidgetRegistry
         new("mute", "Mute", Col: 0, Row: 2, DefaultColor: "#37474F"),
         new("menu", "Settings", Col: 0, Row: 3, DefaultColor: "#263238"),
         new("stats", "System monitor", Col: 6, Row: 0, H: 2, DefaultColor: "#1B2630", ColorLabel: "Background color"),
-        new("mascot", "Mascot", Col: 6, Row: 2, DefaultColor: "#26A69A"),
+        new("mascot", "Pet", Col: 6, Row: 2, DefaultColor: "#252238"),
         new("page", "Profile (page switch)", Col: 6, Row: 3, DefaultColor: "#37474F"),
 
-        // Previous / play-pause / next in one tile (a row when wider than tall, stacked otherwise).
-        new("media", "Media controls", Col: 1, Row: 3, W: 3, DefaultColor: "#37474F", DefaultVisible: false),
+        new("media", "Now Playing", Col: 1, Row: 3, W: 3, DefaultColor: "#201E26", DefaultVisible: false),
 
         // Microphone mute (phone side: MicWidget.java).
         new("mic", "Microphone mute", Col: 1, Row: 3, DefaultColor: "#37474F", DefaultVisible: false),

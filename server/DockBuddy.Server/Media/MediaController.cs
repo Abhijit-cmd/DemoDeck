@@ -1,14 +1,22 @@
+using System.Text.Json.Serialization;
+
 namespace DockBuddy.Server.Media;
 
 /// <param name="Status">playing, paused, stopped or none</param>
 public record NowPlaying(
     string Status, string App, string Title, string Artist, bool IsVideo, string Source, bool CanSeek,
     int PositionSeconds, int DurationSeconds, string ForegroundApp, string ForegroundTitle,
-    bool IsFullScreen = false);
+    bool IsFullScreen = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArtworkId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPlayPause = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanPrevious = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanNext = null);
 
 public interface IMediaController
 {
     Task<NowPlaying> GetAsync();
+
+    byte[]? GetArtwork(string id) => null;
 
     /// <summary>playpause, next or prev on the current media session. False if no session could handle it.</summary>
     Task<bool> TryCommandAsync(string command);
@@ -48,7 +56,8 @@ public sealed class FakeMediaController : IMediaController
     {
         Tick();
         return Task.FromResult(new NowPlaying(_playing ? "playing" : "paused", "VLC", "Big Buck Bunny", "",
-            true, "mediasession", true, (int)_position, Duration, "vlc", "Big Buck Bunny - VLC media player"));
+            true, "mediasession", true, (int)_position, Duration, "vlc", "Big Buck Bunny - VLC media player",
+            CanPlayPause: true, CanPrevious: true, CanNext: true));
     }
 
     public Task<bool> TryCommandAsync(string command)

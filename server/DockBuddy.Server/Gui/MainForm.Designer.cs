@@ -66,7 +66,7 @@ partial class MainForm
         lblTitle.Name = "lblTitle";
         lblTitle.Size = new Size(432, 40);
         lblTitle.TabIndex = 0;
-        lblTitle.Text = "DockBuddy Server";
+        lblTitle.Text = "DemoDeck Server";
         lblTitle.TextAlign = ContentAlignment.MiddleLeft;
 
         // lblStatus
@@ -180,7 +180,7 @@ partial class MainForm
         trayMenu.Items.AddRange(new ToolStripItem[] { menuOpen, menuEditLayout, menuCopyToken, menuSeparator, menuQuit });
         trayMenu.Name = "trayMenu";
         menuOpen.Name = "menuOpen";
-        menuOpen.Text = "Open DockBuddy";
+        menuOpen.Text = "Open DemoDeck";
         menuOpen.Click += (_, _) => ShowFromTray();
         menuEditLayout.Name = "menuEditLayout";
         menuEditLayout.Text = "Edit layout…";
@@ -195,7 +195,7 @@ partial class MainForm
 
         // trayIcon
         trayIcon.ContextMenuStrip = trayMenu;
-        trayIcon.Text = "DockBuddy Server - running";
+        trayIcon.Text = "DemoDeck Server - running";
         trayIcon.Visible = true;
         trayIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
 
@@ -221,7 +221,7 @@ partial class MainForm
         MaximizeBox = false;
         Name = "MainForm";
         StartPosition = FormStartPosition.CenterScreen;
-        Text = "DockBuddy Server";
+        Text = "DemoDeck Server";
         trayMenu.ResumeLayout(false);
         ResumeLayout(false);
     }

@@ -19,22 +19,6 @@ public interface IAppMixer
 /// <summary>Per-app volume through the Core Audio session API on the default playback device.</summary>
 public sealed class WindowsAppMixer : IAppMixer
 {
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumeratorComObject { }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
-    {
-        int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
-        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
-    }
-
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDevice
-    {
-        int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-    }
-
     [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IAudioSessionManager2
     {
@@ -91,14 +75,7 @@ public sealed class WindowsAppMixer : IAppMixer
 
     private static Guid _ctx = Guid.Empty;
 
-    private static IAudioSessionManager2 Manager()
-    {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-        Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0 /*render*/, 1 /*multimedia*/, out var device));
-        var iid = typeof(IAudioSessionManager2).GUID;
-        Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23 /*CLSCTX_ALL*/, IntPtr.Zero, out var obj));
-        return (IAudioSessionManager2)obj;
-    }
+    private static IAudioSessionManager2 Manager() => CoreAudioEndpoint.Activate<IAudioSessionManager2>();
 
     private static string ProcessName(uint pid)
     {

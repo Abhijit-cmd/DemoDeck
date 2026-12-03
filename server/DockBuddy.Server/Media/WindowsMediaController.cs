@@ -14,6 +14,7 @@ namespace DockBuddy.Server.Media;
 [SupportedOSPlatform("windows10.0.19041.0")]
 public sealed class WindowsMediaController : IMediaController
 {
+    private readonly WindowsMediaArtwork _artwork = new();
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
 
     private async Task<GlobalSystemMediaTransportControlsSessionManager> ManagerAsync()
@@ -77,12 +78,14 @@ public sealed class WindowsMediaController : IMediaController
                 _ => "stopped"
             };
             var props = await s.TryGetMediaPropertiesAsync();
-            var app = FriendlyApp(s.SourceAppUserModelId);
+            var appId = s.SourceAppUserModelId;
+            var app = FriendlyApp(appId);
             var title = props?.Title ?? "";
 
             var timeline = s.GetTimelineProperties();
-            var duration = (int)(timeline.EndTime - timeline.StartTime).TotalSeconds;
-            var position = (int)(timeline.Position - timeline.StartTime).TotalSeconds;
+            var duration = Math.Clamp(timeline.EndTime.TotalSeconds - timeline.StartTime.TotalSeconds, 0, int.MaxValue);
+            var position = Math.Max(0, CurrentPositionSeconds(info, timeline) - timeline.StartTime.TotalSeconds);
+            position = Math.Min(position, duration > 0 ? duration : int.MaxValue);
 
             // 1st signal: the session says "video". 4th signal: the title/process/foreground window looks like a video site or player.
             var isVideoType = info.PlaybackType == MediaPlaybackType.Video;
@@ -91,14 +94,21 @@ public sealed class WindowsMediaController : IMediaController
                                      && VideoHeuristics.LooksLikeVideo(fgTitle, fgApp);
             var isVideo = status == "playing" && (isVideoType || sessionLooksVideo || foregroundConfirms);
 
+            var controls = info.Controls;
+            var canPlayPause = controls.IsPlayPauseToggleEnabled ||
+                (status == "playing" ? controls.IsPauseEnabled : controls.IsPlayEnabled);
+            var artworkId = await _artwork.ResolveIdAsync(appId, props);
             return new NowPlaying(status, app, title, props?.Artist ?? "", isVideo, "mediasession",
-                info.Controls.IsPlaybackPositionEnabled && duration > 0, Math.Max(0, position), Math.Max(0, duration), fgApp, fgTitle, fgFull);
+                controls.IsPlaybackPositionEnabled && duration > 0, (int)position, (int)duration, fgApp, fgTitle, fgFull,
+                artworkId, canPlayPause, controls.IsPreviousEnabled, controls.IsNextEnabled);
         }
         catch
         {
             return new NowPlaying("none", "", "", "", false, "none", false, 0, 0, fgApp, fgTitle, fgFull);
         }
     }
+
+    public byte[]? GetArtwork(string id) => _artwork.Get(id);
 
     public async Task<bool> TryCommandAsync(string command)
     {
@@ -108,7 +118,7 @@ public sealed class WindowsMediaController : IMediaController
             if (s == null) return false;
             return command switch
             {
-                "playpause" => await s.TryTogglePlayPauseAsync(),
+                "playpause" => await TryPlayPauseAsync(s),
                 "next" => await s.TrySkipNextAsync(),
                 "prev" => await s.TrySkipPreviousAsync(),
                 _ => false
@@ -117,18 +127,55 @@ public sealed class WindowsMediaController : IMediaController
         catch { return false; }
     }
 
+    private static async Task<bool> TryPlayPauseAsync(GlobalSystemMediaTransportControlsSession session)
+    {
+        var info = session.GetPlaybackInfo();
+        if (info.Controls.IsPlayPauseToggleEnabled) return await session.TryTogglePlayPauseAsync();
+        var isPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        if (isPlaying && info.Controls.IsPauseEnabled) return await session.TryPauseAsync();
+        if (!isPlaying && info.Controls.IsPlayEnabled) return await session.TryPlayAsync();
+        return await session.TryTogglePlayPauseAsync();
+    }
+
+    private static double CurrentPositionSeconds(GlobalSystemMediaTransportControlsSessionPlaybackInfo info,
+        GlobalSystemMediaTransportControlsSessionTimelineProperties timeline)
+    {
+        var position = timeline.Position.TotalSeconds;
+        if (info.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ||
+            timeline.EndTime <= timeline.StartTime || timeline.LastUpdatedTime <= DateTimeOffset.UnixEpoch)
+            return position;
+
+        var rate = info.PlaybackRate ?? 1;
+        if (!double.IsFinite(rate)) return position;
+
+        var elapsed = Math.Max(0, (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalSeconds);
+        return Math.Clamp(position + elapsed * rate, timeline.StartTime.TotalSeconds, timeline.EndTime.TotalSeconds);
+    }
+
+    private static long SeekTicks(GlobalSystemMediaTransportControlsSessionTimelineProperties timeline, double positionSeconds)
+    {
+        var start = timeline.StartTime.TotalSeconds;
+        var end = timeline.EndTime.TotalSeconds;
+        var minSeek = Math.Max(start, timeline.MinSeekTime.TotalSeconds);
+        var maxSeek = Math.Min(end, timeline.MaxSeekTime.TotalSeconds);
+        var position = maxSeek > minSeek
+            ? Math.Clamp(positionSeconds, minSeek, maxSeek)
+            : Math.Clamp(positionSeconds, start, end);
+        return TimeSpan.FromSeconds(position).Ticks;
+    }
+
     public async Task<bool> TrySeekAsync(int seconds)
     {
         try
         {
             var s = await PickAsync();
-            if (s == null || !s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled) return false;
+            if (s == null) return false;
+            var info = s.GetPlaybackInfo();
+            if (!info.Controls.IsPlaybackPositionEnabled) return false;
             var t = s.GetTimelineProperties();
             if (t.EndTime <= t.StartTime) return false;
-            var target = t.Position + TimeSpan.FromSeconds(seconds);
-            if (target < t.StartTime) target = t.StartTime;
-            if (target > t.EndTime) target = t.EndTime;
-            return await s.TryChangePlaybackPositionAsync(target.Ticks);
+            var target = CurrentPositionSeconds(info, t) + seconds;
+            return await s.TryChangePlaybackPositionAsync(SeekTicks(t, target));
         }
         catch { return false; }
     }
@@ -141,9 +188,8 @@ public sealed class WindowsMediaController : IMediaController
             if (s == null || !s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled) return false;
             var t = s.GetTimelineProperties();
             if (t.EndTime <= t.StartTime) return false;
-            var target = t.StartTime + TimeSpan.FromSeconds(seconds);
-            if (target > t.EndTime) target = t.EndTime;
-            return await s.TryChangePlaybackPositionAsync(target.Ticks);
+            var target = t.StartTime.TotalSeconds + seconds;
+            return await s.TryChangePlaybackPositionAsync(SeekTicks(t, target));
         }
         catch { return false; }
     }

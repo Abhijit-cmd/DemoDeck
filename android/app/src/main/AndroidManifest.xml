@@ -11,13 +11,13 @@
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
 
         <provider
             android:name=".ApkProvider"
-            android:authorities="com.dockbuddy.app.apk"
+            android:authorities="${applicationId}.apk"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -25,7 +25,7 @@
             android:name=".ConnectActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="true"
-            android:label="@string/app_name"
+            android:label="${appLabel}"
             android:windowSoftInputMode="stateHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -37,7 +37,7 @@
             android:name=".DeckActivity"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:label="@string/app_name" />
+            android:label="${appLabel}" />
 
         <activity
             android:name=".PopcornActivity"

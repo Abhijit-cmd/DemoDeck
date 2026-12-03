@@ -2,6 +2,7 @@ package com.dockbuddy.app;
 
 import android.content.Context;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
@@ -28,7 +29,14 @@ public class DeckBoard extends ViewGroup {
         super(c);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         for (int i = 0; i < CELLS; i++) {
+            final int slot = i;
             views[i] = new ButtonView(c);
+            views[i].setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (filled[slot] && listener != null) listener.onTap(slot);
+                }
+            });
+            views[i].setClickable(false);
             addView(views[i]);
         }
     }
@@ -41,12 +49,19 @@ public class DeckBoard extends ViewGroup {
     }
 
     /** Shows the given buttons by slot; null entries are empty cells. */
-    public void setButtons(Deck.Button[] bySlot) {
+    public void setButtons(Deck.Button[] bySlot, boolean[] active) {
         for (int i = 0; i < CELLS; i++) {
             filled[i] = bySlot[i] != null;
             if (filled[i]) views[i].bind(bySlot[i]); else views[i].bindEmpty();
+            views[i].setClickable(filled[i]);
+            views[i].setFocusable(filled[i]);
+            views[i].setActivated(active[i]);
             views[i].setPressed(false);
         }
+    }
+
+    void useButtonColors(boolean value) {
+        for (ButtonView view : views) view.useButtonColors(value);
     }
 
     public ButtonView viewAt(int slot) { return views[slot]; }
@@ -69,6 +84,13 @@ public class DeckBoard extends ViewGroup {
         return (int) (y / cube) * COLS + (int) (x / cube);
     }
 
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        // Retain the board's drag-to-cancel behavior while exposing each key to accessibility.
+        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return false;
+        int slot = cellAt(e.getX(), e.getY());
+        return slot >= 0 && filled[slot];
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getAction()) {
             case MotionEvent.ACTION_DOWN:
@@ -89,7 +111,7 @@ public class DeckBoard extends ViewGroup {
                     int tapped = down;
                     views[tapped].setPressed(false);
                     down = -1;
-                    if (listener != null && cellAt(e.getX(), e.getY()) == tapped) listener.onTap(tapped);
+                    if (cellAt(e.getX(), e.getY()) == tapped) views[tapped].performClick();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:

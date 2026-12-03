@@ -4,16 +4,25 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 
-/** One square deck tile: rounded colored background, icon, and label. */
+/** A deck key with a raised face, an inset icon, and a short label. */
 public class ButtonView extends View {
-    private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint overlay = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint surface = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final float density;
     private Deck.Button button;
@@ -23,28 +32,28 @@ public class ButtonView extends View {
     private final Rect dst = new Rect();
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private boolean busy;
-    private boolean empty;
+    private boolean useButtonColors;
+    private int topColor, bottomColor, rimColor;
 
     public ButtonView(Context c) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
-        text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setFakeBoldText(true);
-        text.setTextSize(13 * density);
-        overlay.setColor(0x55000000);
+        text.setTypeface(Tile.font(c));
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeWidth(density);
     }
 
-    /** An unused board cell: draws nothing (the layout is edited on the PC). */
+    /** An unused board cell. */
     public void bindEmpty() {
         button = null;
-        empty = true;
-        bg.setColor(0xFF0E1317);
+        image = null;
+        setContentDescription(null);
         invalidate();
     }
 
     public void bind(Deck.Button b) {
-        empty = false;
+        if (button == b) return;
         button = b;
         icon = new IconDrawable(IconCache.isCustom(b.icon) ? "" : b.icon, b.label);
         image = null;
@@ -59,8 +68,35 @@ public class ButtonView extends View {
                 }
             });
         }
-        try { bg.setColor(Color.parseColor(b.color)); } catch (Exception e) { bg.setColor(0xFF37474F); }
+        setContentDescription(b.label.length() == 0 ? b.type : b.label);
+        applyPalette();
         invalidate();
+    }
+
+    void useButtonColors(boolean value) {
+        if (useButtonColors == value) return;
+        useButtonColors = value;
+        if (button != null) applyPalette();
+        invalidate();
+    }
+
+    private void applyPalette() {
+        boolean light = "open".equals(button.type) || "desktop".equals(button.icon) || "screen".equals(button.icon);
+        topColor = light ? 0xFFF9F7FC : 0xFF34313D;
+        bottomColor = light ? 0xFFE0DAE6 : 0xFF1C1A22;
+        if (useButtonColors) {
+            int tint = Tile.BG;
+            try { tint = Color.parseColor(button.color); } catch (IllegalArgumentException ignored) { }
+            float brightness = (Color.red(tint) * 0.2126f + Color.green(tint) * 0.7152f + Color.blue(tint) * 0.0722f);
+            light = brightness > 155;
+            topColor = Tile.mix(tint, Color.WHITE, light ? 0.23f : 0.08f);
+            bottomColor = Tile.mix(tint, Tile.INK, light ? 0.08f : 0.25f);
+        }
+        rimColor = Tile.mix(topColor, Color.WHITE, light ? 0.68f : 0.16f);
+        int foreground = light ? 0xFF211D2B : Tile.TEXT;
+        icon.setColorFilter(new PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN));
+        text.setColor(foreground);
+        updateGradient();
     }
 
     public void setBusy(boolean busy) {
@@ -79,19 +115,54 @@ public class ButtonView extends View {
         invalidate();
     }
 
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        if (button != null) updateGradient();
+    }
+
+    private void updateGradient() {
+        face.setShader(new LinearGradient(0, 0, 0, Math.max(getHeight(), 1),
+                topColor, bottomColor, Shader.TileMode.CLAMP));
+    }
+
+    @Override public boolean performClick() {
+        if (isEnabled() && isClickable()) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        return super.performClick();
+    }
+
+    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName("android.widget.Button");
+    }
+
     @Override protected void onDraw(Canvas c) {
         if (button == null) return;
         float pad = Tile.pad(density);
+        float s = Math.min(getWidth(), getHeight());
+        if (s <= 2 * pad + 6 * density) return;
+        float depth = Math.min(5 * density, s * 0.075f);
+        float press = isPressed() ? depth * 0.62f : 0;
+        float r = Tile.radius(density) + density;
         rect.set(pad, pad, getWidth() - pad, getHeight() - pad);
-        float r = Tile.radius(density);
-        c.drawRoundRect(rect, r, r, bg);
-        if (isPressed() || busy) c.drawRoundRect(rect, r, r, overlay);
+        surface.setColor(0xFF0C0B10);
+        c.drawRoundRect(rect, r, r, surface);
+        rect.inset(density, density);
+        surface.setColor(0xFF292530);
+        c.drawRoundRect(rect, r - density, r - density, surface);
+        rect.top += press;
+        rect.bottom -= depth - press;
+        c.drawRoundRect(rect, r - density, r - density, face);
+        rim.setColor(isFocused() || isActivated() || busy ? Tile.ACCENT : rimColor);
+        c.drawRoundRect(rect, r - density, r - density, rim);
 
-        float s = Math.min(getWidth(), getHeight()); // a stretched widget is sized by its shorter side
-        boolean compact = s < 64 * density; // small cubes: icon only
-        float iconSize = s * (compact ? 0.66f : 0.462f);
-        float yOff = (getHeight() - s) / 2f;
-        float top = compact ? (getHeight() - iconSize) / 2f : yOff + s * 0.16f;
+        if (isActivated() || busy) {
+            surface.setColor(Tile.ACCENT);
+            c.drawCircle(rect.right - 8 * density, rect.top + 8 * density, 2 * density, surface);
+        }
+
+        boolean compact = s < 50 * density;
+        float iconSize = s * (compact ? 0.60f : 0.42f);
+        float top = rect.centerY() - iconSize / 2f - (compact ? 0 : s * 0.10f);
         float left = (getWidth() - iconSize) / 2f;
         if (image != null) {
             // Fit the picture inside the icon square, keeping its proportions.
@@ -107,11 +178,12 @@ public class ButtonView extends View {
         }
 
         if (compact) return;
-        String label = button.label;
-        text.setTextSize(Math.min(14 * density, s * 0.13f));
-        while (label.length() > 3 && text.measureText(label) > getWidth() - 2 * pad - 4 * density) {
-            label = label.substring(0, label.length() - 2) + "…";
-        }
-        c.drawText(label, getWidth() / 2f, yOff + s - 14 * density, text);
+        float labelSize = Math.min(14 * density, s * 0.16f);
+        float labelWidth = rect.width() - 6 * density;
+        text.setTextSize(labelSize);
+        float measured = text.measureText(button.label);
+        if (measured > labelWidth) text.setTextSize(labelSize * Math.max(0.86f, labelWidth / measured));
+        String label = TextUtils.ellipsize(button.label, text, labelWidth, TextUtils.TruncateAt.END).toString();
+        c.drawText(label, rect.centerX(), rect.centerY() + s * 0.24f, text);
     }
 }

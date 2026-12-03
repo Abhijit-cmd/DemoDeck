@@ -8,6 +8,7 @@ using DockBuddy.Server.Audio;
 using DockBuddy.Server.Media;
 using DockBuddy.Server.Monitor;
 using DockBuddy.Server.Update;
+using Microsoft.Net.Http.Headers;
 
 var dev = args.Contains("--dev") || !OperatingSystem.IsWindows();
 var configDir = args.SkipWhile(a => a != "--config-dir").Skip(1).FirstOrDefault();
@@ -30,6 +31,7 @@ IMediaController media = dev ? new FakeMediaController()
     : new NullMediaController();
 IVolumeControl micControl = dev ? new FakeVolumeControl() : new WindowsVolumeControl(microphone: true);
 IAppMixer mixer = dev ? new FakeAppMixer() : new WindowsAppMixer();
+using var beats = dev ? null : new PlaybackBeatMonitor();
 var runner = new ActionRunner(volume, micControl, media, dev);
 var monitor = new SystemMonitor(cfg.Name);
 
@@ -71,6 +73,19 @@ app.MapGet("/api/icon/{name}", (string name) =>
 app.MapGet("/api/foreground", () => new { app = DockBuddy.Server.Platform.ForegroundApp.Current() });
 app.MapGet("/api/stats", () => monitor.Read());
 app.MapGet("/api/nowplaying", async () => await media.GetAsync());
+app.MapGet("/api/beats", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    return beats?.Read() ?? default(BeatTiming);
+});
+app.MapGet("/api/nowplaying/artwork/{id}", (string id, HttpContext ctx) =>
+{
+    var artwork = media.GetArtwork(id);
+    if (artwork == null) return Results.NotFound();
+
+    ctx.Response.Headers.CacheControl = "private, max-age=3600";
+    return Results.File(artwork, "image/jpeg", entityTag: new EntityTagHeaderValue($"\"{id}\""));
+});
 
 app.MapPost("/api/action", async (ActionRequest req) => Results.Json(await runner.RunAsync(req), ConfigStore.Json));
 

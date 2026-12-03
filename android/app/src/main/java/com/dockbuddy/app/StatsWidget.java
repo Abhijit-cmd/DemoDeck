@@ -27,7 +27,7 @@ class StatsWidget extends DeckWidget {
 
     @Override public void onConfigChanged(Deck.Widget config, int cellPx) {
         super.onConfigChanged(config, cellPx);
-        tile.setBackgroundTint(color(0x1B2630));
+        tile.setBackgroundTint(color(Tile.BG));
         // As many rows as fit at about 30 dp each (never fewer than three); a taller widget shows more.
         float density = host.context().getResources().getDisplayMetrics().density;
         float heightDp = config.h * cellPx / density;
